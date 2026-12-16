@@ -1,0 +1,112 @@
+plugins {
+    id 'eclipse'
+    id 'idea'
+    id 'net.minecraftforge.gradle' version '[6.0,6.2)'
+    id 'org.spongepowered.mixin' version '0.7.+'
+}
+
+def somakeJar = file("libs/somakespells-${somakespells_version}-1.20.1-fixaltar.jar")
+def issJar = file("libs/irons_spellbooks-${irons_spellbooks_version}.jar")
+def expectedSomakeSha256 = '3269f2855ca9a55ae9d13ff30f39bae44551e9e87fb6d0650000ec7959f93690'
+def expectedIssSha256 = '2ddb2c630c608776e7c3e53baf2b29e71e8d2fc5bd8783c85fb545916b7e9c48'
+
+group = mod_group_id
+version = mod_version
+
+base { archivesName = mod_id }
+java.toolchain.languageVersion = JavaLanguageVersion.of(17)
+
+minecraft {
+    mappings channel: mapping_channel, version: mapping_version
+    copyIdeResources = true
+    runs {
+        configureEach {
+            workingDirectory project.file('run')
+            property 'forge.logging.markers', 'REGISTRIES'
+            property 'forge.logging.console.level', 'debug'
+            mods { "${mod_id}" { source sourceSets.main } }
+        }
+        server {
+            property 'forge.enabledGameTestNamespaces', mod_id
+            args '--nogui'
+        }
+    }
+}
+
+repositories {
+    flatDir { dirs 'libs' }
+}
+
+dependencies {
+    minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
+    compileOnly fg.deobf(files(somakeJar))
+    compileOnly fg.deobf(files(issJar))
+    compileOnly 'org.spongepowered:mixin:0.8.5'
+    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
+}
+
+tasks.register('verifyHostPins') {
+    inputs.files(somakeJar, issJar)
+    doLast {
+        def checks = [
+                (somakeJar): expectedSomakeSha256,
+                (issJar): expectedIssSha256,
+        ]
+        checks.each { jar, expected ->
+            if (!jar.isFile()) throw new GradleException("Missing pinned host jar: ${jar}")
+            def digest = java.security.MessageDigest.getInstance('SHA-256')
+            jar.withInputStream { input ->
+                byte[] buffer = new byte[65536]
+                int read
+                while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read)
+            }
+            def actual = digest.digest().collect { String.format('%02x', it) }.join()
+            if (actual != expected) {
+                throw new GradleException("Host checksum mismatch for ${jar.name}: expected ${expected}, got ${actual}")
+            }
+            logger.lifecycle("Pinned host OK: ${jar.name} (${jar.length()} bytes, SHA-256 ${actual})")
+        }
+    }
+}
+
+tasks.named('compileJava').configure { dependsOn tasks.named('verifyHostPins') }
+
+tasks.named('processResources', ProcessResources).configure {
+    def replaceProperties = [
+            minecraft_version: minecraft_version, minecraft_version_range: minecraft_version_range,
+            forge_version: forge_version, forge_version_range: forge_version_range,
+            loader_version_range: loader_version_range,
+            mod_id: mod_id, mod_name: mod_name, mod_license: mod_license, mod_version: mod_version,
+            mod_authors: mod_authors, mod_description: mod_description,
+            somakespells_version: somakespells_version,
+    ]
+    inputs.properties replaceProperties
+    filesMatching(['META-INF/mods.toml', 'pack.mcmeta']) {
+        expand replaceProperties + [project: project]
+    }
+}
+
+tasks.named('jar', Jar).configure {
+    duplicatesStrategy = DuplicatesStrategy.EXCLUDE
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+    manifest {
+        attributes([
+                'Specification-Title': mod_id,
+                'Specification-Vendor': mod_authors,
+                'Specification-Version': '1',
+                'Implementation-Title': project.name,
+                'Implementation-Version': project.jar.archiveVersion,
+                'Implementation-Vendor': mod_authors,
+                'MixinConfigs': 'mixins.somakespellsdamageguard.json'
+        ])
+    }
+    finalizedBy 'reobfJar'
+}
+
+tasks.withType(JavaCompile).configureEach { options.encoding = 'UTF-8' }
+
+mixin {
+    add sourceSets.main, 'mixins.somakespellsdamageguard.refmap.json'
+    config 'mixins.somakespellsdamageguard.json'
+}

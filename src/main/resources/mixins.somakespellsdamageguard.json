@@ -1,0 +1,14 @@
+{
+  "required": true,
+  "minVersion": "0.8.5",
+  "package": "network.vonix.somakespellsdamageguard.mixin",
+  "compatibilityLevel": "JAVA_17",
+  "refmap": "mixins.somakespellsdamageguard.refmap.json",
+  "server": [
+    "BloodCutRecursionMixin",
+    "ElementalAuxiliaryRecursionMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
